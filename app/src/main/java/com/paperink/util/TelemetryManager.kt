@@ -7,6 +7,10 @@ import android.util.Log
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.paperink.data.local.ExperimentalFeatures
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Manages anonymous application telemetry, feature adoption tracking,
@@ -21,6 +25,7 @@ import com.paperink.data.local.ExperimentalFeatures
 object TelemetryManager {
 
     private const val TAG = "TelemetryManager"
+    private val telemetryScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     // Coarse size buckets (protects document identity)
     const val BUCKET_UNDER_1MB = "under_1mb"
@@ -63,13 +68,16 @@ object TelemetryManager {
      * Updates Firebase Analytics and Crashlytics SDK collection state.
      */
     fun updateCollectionState(context: Context, enabled: Boolean) {
-        try {
-            FirebaseAnalytics.getInstance(context).setAnalyticsCollectionEnabled(enabled)
-            FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(enabled)
-            Log.d(TAG, "Telemetry collection state updated: enabled=$enabled")
-        } catch (e: Throwable) {
-            // Graceful fallback for test or mock environments
-            Log.w(TAG, "Firebase SDK not ready or running in test runner: ${e.message}")
+        val appContext = context.applicationContext
+        telemetryScope.launch {
+            try {
+                FirebaseAnalytics.getInstance(appContext).setAnalyticsCollectionEnabled(enabled)
+                FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(enabled)
+                Log.d(TAG, "Telemetry collection state updated: enabled=$enabled")
+            } catch (e: Throwable) {
+                // Graceful fallback for test or mock environments
+                Log.w(TAG, "Firebase SDK not ready or running in test runner: ${e.message}")
+            }
         }
     }
 
@@ -78,10 +86,13 @@ object TelemetryManager {
      */
     fun logAppOpen(context: Context) {
         if (!ExperimentalFeatures.isAnalyticsEnabled(context)) return
-        try {
-            FirebaseAnalytics.getInstance(context).logEvent(FirebaseAnalytics.Event.APP_OPEN, Bundle())
-        } catch (e: Throwable) {
-            Log.w(TAG, "logAppOpen: ${e.message}")
+        val appContext = context.applicationContext
+        telemetryScope.launch {
+            try {
+                FirebaseAnalytics.getInstance(appContext).logEvent(FirebaseAnalytics.Event.APP_OPEN, Bundle())
+            } catch (e: Throwable) {
+                Log.w(TAG, "logAppOpen: ${e.message}")
+            }
         }
     }
 
@@ -91,15 +102,20 @@ object TelemetryManager {
      */
     fun logPdfOpened(context: Context, sizeBytes: Long, pageCount: Int, isImageBased: Boolean) {
         if (!ExperimentalFeatures.isAnalyticsEnabled(context)) return
-        try {
-            val bundle = Bundle().apply {
-                putString("size_bucket", getSizeBucket(sizeBytes))
-                putString("page_bucket", getPageBucket(pageCount))
-                putBoolean("is_image_based", isImageBased)
+        val appContext = context.applicationContext
+        val sizeBucket = getSizeBucket(sizeBytes)
+        val pageBucket = getPageBucket(pageCount)
+        telemetryScope.launch {
+            try {
+                val bundle = Bundle().apply {
+                    putString("size_bucket", sizeBucket)
+                    putString("page_bucket", pageBucket)
+                    putBoolean("is_image_based", isImageBased)
+                }
+                FirebaseAnalytics.getInstance(appContext).logEvent("pdf_document_opened", bundle)
+            } catch (e: Throwable) {
+                Log.w(TAG, "logPdfOpened: ${e.message}")
             }
-            FirebaseAnalytics.getInstance(context).logEvent("pdf_document_opened", bundle)
-        } catch (e: Throwable) {
-            Log.w(TAG, "logPdfOpened: ${e.message}")
         }
     }
 
@@ -108,16 +124,19 @@ object TelemetryManager {
      */
     fun logFeatureUsed(context: Context, featureName: String, extraKey: String? = null, extraValue: String? = null) {
         if (!ExperimentalFeatures.isAnalyticsEnabled(context)) return
-        try {
-            val bundle = Bundle().apply {
-                putString("feature_name", featureName)
-                if (extraKey != null && extraValue != null) {
-                    putString(extraKey, extraValue)
+        val appContext = context.applicationContext
+        telemetryScope.launch {
+            try {
+                val bundle = Bundle().apply {
+                    putString("feature_name", featureName)
+                    if (extraKey != null && extraValue != null) {
+                        putString(extraKey, extraValue)
+                    }
                 }
+                FirebaseAnalytics.getInstance(appContext).logEvent("feature_used", bundle)
+            } catch (e: Throwable) {
+                Log.w(TAG, "logFeatureUsed: ${e.message}")
             }
-            FirebaseAnalytics.getInstance(context).logEvent("feature_used", bundle)
-        } catch (e: Throwable) {
-            Log.w(TAG, "logFeatureUsed: ${e.message}")
         }
     }
 
@@ -126,14 +145,16 @@ object TelemetryManager {
      */
     fun recordException(context: Context, throwable: Throwable, contextTag: String? = null) {
         if (!ExperimentalFeatures.isAnalyticsEnabled(context)) return
-        try {
-            val crashlytics = FirebaseCrashlytics.getInstance()
-            if (contextTag != null) {
-                crashlytics.setCustomKey("context_tag", contextTag)
+        telemetryScope.launch {
+            try {
+                val crashlytics = FirebaseCrashlytics.getInstance()
+                if (contextTag != null) {
+                    crashlytics.setCustomKey("context_tag", contextTag)
+                }
+                crashlytics.recordException(throwable)
+            } catch (e: Throwable) {
+                Log.w(TAG, "recordException: ${e.message}")
             }
-            crashlytics.recordException(throwable)
-        } catch (e: Throwable) {
-            Log.w(TAG, "recordException: ${e.message}")
         }
     }
 
@@ -142,18 +163,21 @@ object TelemetryManager {
      */
     fun logUserBugReport(context: Context, category: String, description: String) {
         if (!ExperimentalFeatures.isAnalyticsEnabled(context)) return
-        try {
-            val crashlytics = FirebaseCrashlytics.getInstance()
-            crashlytics.setCustomKey("bug_category", category)
-            crashlytics.log("User Bug Report [$category]: $description")
-            crashlytics.recordException(Exception("UserBugReport: $category - ${description.take(120)}"))
+        val appContext = context.applicationContext
+        telemetryScope.launch {
+            try {
+                val crashlytics = FirebaseCrashlytics.getInstance()
+                crashlytics.setCustomKey("bug_category", category)
+                crashlytics.log("User Bug Report [$category]: $description")
+                crashlytics.recordException(Exception("UserBugReport: $category - ${description.take(120)}"))
 
-            val bundle = Bundle().apply {
-                putString("category", category)
+                val bundle = Bundle().apply {
+                    putString("category", category)
+                }
+                FirebaseAnalytics.getInstance(appContext).logEvent("user_bug_reported", bundle)
+            } catch (e: Throwable) {
+                Log.w(TAG, "logUserBugReport: ${e.message}")
             }
-            FirebaseAnalytics.getInstance(context).logEvent("user_bug_reported", bundle)
-        } catch (e: Throwable) {
-            Log.w(TAG, "logUserBugReport: ${e.message}")
         }
     }
 

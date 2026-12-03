@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -135,6 +136,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -207,6 +209,16 @@ fun ReaderScreen(
     val aiSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
 
     val verticalLazyListState = rememberLazyListState()
+
+    // Reset zoom, pan, and scroll position when switching to a different document
+    LaunchedEffect(uiState.document?.id) {
+        zoomScale = 1f
+        panOffsetX = 0f
+        panOffsetY = 0f
+        if (uiState.document != null) {
+            verticalLazyListState.scrollToItem(uiState.currentPageIndex)
+        }
+    }
 
     // Track scroll position to update current visible page indicator
     LaunchedEffect(verticalLazyListState) {
@@ -1011,57 +1023,6 @@ fun ReaderScreen(
                         }
                         .pointerInput(uiState.activeTool) {
                             if (uiState.activeTool == ToolType.READ) {
-                                awaitEachGesture {
-                                    do {
-                                        val event = awaitPointerEvent()
-                                        val downPointers = event.changes.filter { it.pressed }
-                                        if (downPointers.size >= 2) {
-                                            // Pinch to zoom with 2 fingers
-                                            val zoom = event.calculateZoom()
-                                            val pan = event.calculatePan()
-                                            val newScale = (zoomScale * zoom).coerceIn(1f, 5f)
-                                            zoomScale = newScale
-                                            if (newScale > 1f) {
-                                                // Scroll speed proportional to zoomed size
-                                                val scaledPanX = pan.x * newScale
-                                                val scaledPanY = pan.y * newScale
-                                                val maxPanX = (newScale - 1f) * size.width / 2f
-                                                val maxPanY = (newScale - 1f) * size.height / 2f
-                                                panOffsetX = (panOffsetX + scaledPanX).coerceIn(-maxPanX, maxPanX)
-                                                panOffsetY = (panOffsetY + scaledPanY).coerceIn(-maxPanY, maxPanY)
-                                            } else {
-                                                panOffsetX = 0f
-                                                panOffsetY = 0f
-                                            }
-                                            event.changes.forEach { it.consume() }
-                                        } else if (downPointers.size == 1 && zoomScale > 1.05f) {
-                                            // 1-finger pan when zoomed in - scroll speed proportional to zoomed in size
-                                            val pan = event.calculatePan()
-                                            val scrollMultiplier = zoomScale
-                                            val scaledPanX = pan.x * scrollMultiplier
-                                            val scaledPanY = pan.y * scrollMultiplier
-                                            val maxPanX = (zoomScale - 1f) * size.width / 2f
-                                            val maxPanY = (zoomScale - 1f) * size.height / 2f
-
-                                            panOffsetX = (panOffsetX + scaledPanX).coerceIn(-maxPanX, maxPanX)
-
-                                            val desiredPanY = panOffsetY + scaledPanY
-                                            val clampedPanY = desiredPanY.coerceIn(-maxPanY, maxPanY)
-                                            val excessY = desiredPanY - clampedPanY
-                                            panOffsetY = clampedPanY
-
-                                            if (excessY != 0f) {
-                                                // Dispatch boundary vertical scroll to LazyColumn so adjacent pages continue scrolling
-                                                verticalLazyListState.dispatchRawDelta(excessY)
-                                            }
-                                            event.changes.forEach { it.consume() }
-                                        }
-                                    } while (event.changes.any { it.pressed })
-                                }
-                            }
-                        }
-                        .pointerInput(uiState.activeTool) {
-                            if (uiState.activeTool == ToolType.READ) {
                                 detectTapGestures(
                                     onDoubleTap = {
                                         if (zoomScale > 1.2f) {
@@ -1073,6 +1034,83 @@ fun ReaderScreen(
                                         }
                                     }
                                 )
+                            }
+                        }
+                        .pointerInput(uiState.activeTool) {
+                            if (uiState.activeTool == ToolType.READ) {
+                                awaitEachGesture {
+                                    var isMultiTouch = false
+                                    var panAccumulated = Offset.Zero
+                                    var hasPassedSlop = false
+                                    val touchSlop = viewConfiguration.touchSlop
+
+                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+
+                                    do {
+                                        // Use PointerEventPass.Initial so we intercept before LazyColumn's
+                                        // internal scrollable modifier consumes 1-finger drag when zoomed in.
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val downPointers = event.changes.filter { it.pressed }
+
+                                        if (downPointers.size >= 2) {
+                                            isMultiTouch = true
+                                            val zoom = event.calculateZoom()
+                                            val pan = event.calculatePan()
+
+                                            if (zoom != 1f) {
+                                                val newScale = (zoomScale * zoom).coerceIn(1f, 5f)
+                                                zoomScale = newScale
+                                                if (newScale <= 1f) {
+                                                    panOffsetX = 0f
+                                                    panOffsetY = 0f
+                                                }
+                                            }
+
+                                            if (zoomScale > 1f && pan != Offset.Zero) {
+                                                // Convert local (scaled) pointer delta back to screen pixels for 1:1 tracking
+                                                val screenPanX = pan.x * zoomScale
+                                                val screenPanY = pan.y * zoomScale
+                                                val maxPanX = (zoomScale - 1f) * size.width / 2f
+                                                val maxPanY = (zoomScale - 1f) * size.height / 2f
+                                                panOffsetX = (panOffsetX + screenPanX).coerceIn(-maxPanX, maxPanX)
+                                                panOffsetY = (panOffsetY + screenPanY).coerceIn(-maxPanY, maxPanY)
+                                            }
+
+                                            event.changes.forEach { it.consume() }
+                                        } else if (downPointers.size == 1 && !isMultiTouch && zoomScale > 1.05f) {
+                                            // Convert local (scaled) pointer delta to screen pixels so panning matches finger speed 1:1
+                                            val pan = event.calculatePan()
+                                            val screenPan = pan * zoomScale
+
+                                            if (!hasPassedSlop) {
+                                                panAccumulated += screenPan
+                                                if (panAccumulated.getDistance() > touchSlop) {
+                                                    hasPassedSlop = true
+                                                }
+                                            }
+
+                                            if (hasPassedSlop && screenPan != Offset.Zero) {
+                                                val maxPanX = (zoomScale - 1f) * size.width / 2f
+                                                val maxPanY = (zoomScale - 1f) * size.height / 2f
+
+                                                panOffsetX = (panOffsetX + screenPan.x).coerceIn(-maxPanX, maxPanX)
+
+                                                val desiredPanY = panOffsetY + screenPan.y
+                                                val clampedPanY = desiredPanY.coerceIn(-maxPanY, maxPanY)
+                                                val excessY = desiredPanY - clampedPanY
+                                                panOffsetY = clampedPanY
+
+                                                if (excessY != 0f) {
+                                                    // Negate excessY: dragging finger UP (negative pan.y -> negative excessY)
+                                                    // must pass a positive delta to dispatchRawDelta to scroll forward (down),
+                                                    // and divide by zoomScale so list scroll matches 1:1 finger speed.
+                                                    verticalLazyListState.dispatchRawDelta(-excessY / zoomScale)
+                                                }
+                                                event.changes.forEach { it.consume() }
+                                            }
+                                        }
+                                    } while (event.changes.any { it.pressed })
+                                }
                             }
                         },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
@@ -1091,11 +1129,15 @@ fun ReaderScreen(
                         }
                     }
 
-                    items(uiState.totalPages, key = { it }) { pageIdx ->
+                    items(
+                        count = uiState.totalPages,
+                        key = { "${uiState.document?.id ?: "doc"}_$it" }
+                    ) { pageIdx ->
                         val pageMatches = uiState.getSearchMatchesForPage(pageIdx)
                         val isCurrentMatch = uiState.isSearchActive && uiState.currentMatch?.pageIndex == pageIdx
                         val activeMatchId = if (uiState.isSearchActive) uiState.currentMatch?.matchId else null
                         PdfPageCard(
+                            documentKey = uiState.document?.id ?: uiState.document?.filePath,
                             pageIndex = pageIdx,
                             readingMode = uiState.readingMode,
                             activeTool = uiState.activeTool,
@@ -1122,70 +1164,24 @@ fun ReaderScreen(
             }
 
             // Floating Quick Zoom Controller Pill
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                tonalElevation = 6.dp,
-                shadowElevation = 6.dp,
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                ),
+            ZoomControllerPill(
+                zoomScaleProvider = { zoomScale },
+                onZoomChange = { newScale ->
+                    zoomScale = newScale
+                    if (newScale <= 1f) {
+                        panOffsetX = 0f
+                        panOffsetY = 0f
+                    }
+                },
+                onResetZoom = {
+                    zoomScale = 1f
+                    panOffsetX = 0f
+                    panOffsetY = 0f
+                },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = 16.dp)
-                    .testTag("zoom_controller_pill")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            val newScale = (zoomScale - 0.25f).coerceIn(1f, 4f)
-                            zoomScale = newScale
-                            if (newScale <= 1f) {
-                                panOffsetX = 0f
-                                panOffsetY = 0f
-                            }
-                        },
-                        enabled = zoomScale > 1f,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("zoom_out_button")
-                    ) {
-                        Icon(Icons.Default.Remove, contentDescription = "Zoom Out", modifier = Modifier.size(18.dp))
-                    }
-
-                    Text(
-                        text = "${(zoomScale * 100).toInt()}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (zoomScale > 1f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .clickable {
-                                zoomScale = 1f
-                                panOffsetX = 0f
-                                panOffsetY = 0f
-                            }
-                            .padding(horizontal = 6.dp)
-                            .testTag("zoom_reset_button")
-                    )
-
-                    IconButton(
-                        onClick = {
-                            val newScale = (zoomScale + 0.25f).coerceIn(1f, 4f)
-                            zoomScale = newScale
-                        },
-                        enabled = zoomScale < 4f,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("zoom_in_button")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "Zoom In", modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
+            )
 
             // Saving / Exporting Overlay
             if (uiState.isExporting) {
@@ -1434,6 +1430,7 @@ fun ReaderScreen(
 
 @Composable
 private fun PdfPageCard(
+    documentKey: Any? = null,
     pageIndex: Int,
     readingMode: ReadingMode,
     activeTool: ToolType,
@@ -1454,10 +1451,10 @@ private fun PdfPageCard(
     loadBitmap: suspend () -> Bitmap?
 ) {
     var retryTrigger by remember { mutableStateOf(0) }
-    var isLoading by remember { mutableStateOf(true) }
-    var pageBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isLoading by remember(documentKey, pageIndex) { mutableStateOf(true) }
+    var pageBitmap by remember(documentKey, pageIndex) { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(pageIndex, retryTrigger) {
+    LaunchedEffect(documentKey, pageIndex, retryTrigger) {
         isLoading = true
         var bmp = loadBitmap()
         // If initial load returned null or recycled bitmap (e.g. during heavy background OCR or rotation),
@@ -1773,6 +1770,69 @@ private fun ToolButtonWithColorDot(
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
             )
+        }
+    }
+}
+
+@Composable
+private fun ZoomControllerPill(
+    zoomScaleProvider: () -> Float,
+    onZoomChange: (Float) -> Unit,
+    onResetZoom: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentScale = zoomScaleProvider()
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        tonalElevation = 6.dp,
+        shadowElevation = 6.dp,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        ),
+        modifier = modifier.testTag("zoom_controller_pill")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+        ) {
+            IconButton(
+                onClick = {
+                    val newScale = (currentScale - 0.25f).coerceIn(1f, 4f)
+                    onZoomChange(newScale)
+                },
+                enabled = currentScale > 1f,
+                modifier = Modifier
+                    .size(36.dp)
+                    .testTag("zoom_out_button")
+            ) {
+                Icon(Icons.Default.Remove, contentDescription = "Zoom Out", modifier = Modifier.size(18.dp))
+            }
+
+            Text(
+                text = "${(currentScale * 100).toInt()}%",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (currentScale > 1f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .clickable { onResetZoom() }
+                    .padding(horizontal = 6.dp)
+                    .testTag("zoom_reset_button")
+            )
+
+            IconButton(
+                onClick = {
+                    val newScale = (currentScale + 0.25f).coerceIn(1f, 4f)
+                    onZoomChange(newScale)
+                },
+                enabled = currentScale < 4f,
+                modifier = Modifier
+                    .size(36.dp)
+                    .testTag("zoom_in_button")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Zoom In", modifier = Modifier.size(18.dp))
+            }
         }
     }
 }

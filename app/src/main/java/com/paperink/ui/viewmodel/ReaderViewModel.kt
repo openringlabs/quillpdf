@@ -138,13 +138,20 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     fun loadDocument(documentId: Long) {
         viewModelScope.launch {
             val doc = repository.getDocumentById(documentId) ?: return@launch
+            PdfEngine.closeRenderer()
             _uiState.update {
                 it.copy(
                     document = doc,
                     currentPageIndex = doc.currentPage.coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0)),
                     totalPages = doc.pageCount.coerceAtLeast(1),
                     isPageLoading = true,
-                    showOcrPrompt = doc.isImageBased && doc.ocrStatus != "DONE"
+                    showOcrPrompt = doc.isImageBased && doc.ocrStatus != "DONE",
+                    allPageStrokes = emptyMap(),
+                    allPageTexts = emptyMap(),
+                    documentText = "",
+                    pdfSearchResults = emptyList(),
+                    isSearchActive = false,
+                    currentSearchMatchIndex = 0
                 )
             }
 
