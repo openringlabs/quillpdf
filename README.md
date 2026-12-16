@@ -11,7 +11,7 @@
 
 A modern, fast, privacy-focused Android PDF reader, annotator, and organizer crafted with **Kotlin** and **Jetpack Compose (Material 3)**. Styled with an Adobe Acrobat-inspired red-and-white aesthetic, PaperInk PDF brings continuous vertical rendering, fluid multi-touch gestures, offline document organization, secure password protection handling, in-place annotation flattening, **on-device OCR**, and **local LLM intelligence powered by Gemma 4 2B** to mobile devices.
 
-[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-softchef-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/softchef)
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/softchef)
 
 ---
 
