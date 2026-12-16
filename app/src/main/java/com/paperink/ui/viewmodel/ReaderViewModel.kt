@@ -73,6 +73,7 @@ data class ReaderUiState(
     val isAiFeatureEnabled: Boolean = false,
     val showAiAssistant: Boolean = false,
     val documentText: String = "",
+    val pageTextSpans: Map<Int, List<PdfEngine.PositionedTextSpan>> = emptyMap(),
     // Compression
     val isCompressing: Boolean = false,
     val compressionResult: CompressionResult? = null,
@@ -95,6 +96,9 @@ data class ReaderUiState(
 
     fun getSearchMatchesForPage(pageIndex: Int): List<PdfSearchMatch> =
         pdfSearchResults.filter { it.pageIndex == pageIndex }
+
+    fun getTextSpansForPage(pageIndex: Int): List<PdfEngine.PositionedTextSpan> =
+        pageTextSpans[pageIndex] ?: emptyList()
 }
 
 class ReaderViewModel(application: Application) : AndroidViewModel(application) {
@@ -149,6 +153,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                     allPageStrokes = emptyMap(),
                     allPageTexts = emptyMap(),
                     documentText = "",
+                    pageTextSpans = emptyMap(),
                     pdfSearchResults = emptyList(),
                     isSearchActive = false,
                     currentSearchMatchIndex = 0
@@ -243,7 +248,8 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                 .map { it.fullText.trim() }
                 .filter { it.isNotBlank() }
                 .joinToString("\n\n")
-            _uiState.update { it.copy(showOcrPrompt = false, documentText = fullText) }
+            val spansMap = pageDataMap.mapValues { it.value.spans }
+            _uiState.update { it.copy(showOcrPrompt = false, documentText = fullText, pageTextSpans = spansMap) }
         } else {
             // Check native text streams
             val extracted = PdfEngine.getOrExtractText(doc.filePath, doc.pageCount)
@@ -252,11 +258,12 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                 .map { it.fullText.trim() }
                 .filter { it.isNotBlank() }
                 .joinToString("\n\n")
+            val spansMap = extracted.mapValues { it.value.spans }
             if (isImage) {
                 repository.updateDocumentOcrStatus(doc.id, isImageBased = true, ocrStatus = doc.ocrStatus)
-                _uiState.update { it.copy(showOcrPrompt = doc.ocrStatus != "DONE", documentText = fullText) }
+                _uiState.update { it.copy(showOcrPrompt = doc.ocrStatus != "DONE", documentText = fullText, pageTextSpans = spansMap) }
             } else {
-                _uiState.update { it.copy(documentText = fullText) }
+                _uiState.update { it.copy(documentText = fullText, pageTextSpans = spansMap) }
             }
         }
     }
@@ -341,6 +348,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                         it.copy(
                             document = updatedDoc,
                             documentText = fullText,
+                            pageTextSpans = pageDataMap.mapValues { entry -> entry.value.spans },
                             isOcrScanning = false,
                             showOcrPrompt = false,
                             userMessage = if (isCreated) "OCR complete! Searchable text PDF created." else "OCR complete! Search enabled on document."
@@ -755,6 +763,21 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun shareOriginalPdf(context: Context) {
+        val doc = _uiState.value.document ?: return
+        TelemetryManager.logFeatureUsed(getApplication(), "share_original_pdf")
+        if (doc.filePath.startsWith("content://")) {
+            ShareHelper.sharePdf(context, android.net.Uri.parse(doc.filePath), doc.title, "Share PDF")
+        } else {
+            val file = File(doc.filePath)
+            if (file.exists()) {
+                ShareHelper.sharePdfFile(context, file, doc.title, "Share PDF")
+            } else {
+                _uiState.update { it.copy(userMessage = "Original PDF file could not be accessed") }
+            }
+        }
+    }
+
     fun shareAnnotatedPdf(context: Context) {
         val doc = _uiState.value.document ?: return
         val strokes = _uiState.value.allPageStrokes
@@ -1070,27 +1093,40 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                     _uiState.update { it.copy(userMessage = "Compressed file is empty or missing") }
                     return@launch
                 }
-                val exportsDir = File(context.filesDir, "exports").apply { if (!exists()) mkdirs() }
-                val exportFile = File(exportsDir, result.outputFile.name)
-                result.outputFile.copyTo(exportFile, overwrite = true)
-
                 val title = "${doc?.title ?: "Document"} (Compressed)"
+                val fileSize = result.outputFile.length()
+                val fileName = result.outputFile.name
+
+                // Save directly to device's public Downloads directory and reference it without private copies
+                val downloadUri = ShareHelper.savePdfToDownloads(context, result.outputFile)
+                val finalPath: String
+                val sourceLoc: String
+                if (downloadUri != null) {
+                    finalPath = downloadUri.toString()
+                    sourceLoc = "Downloads: $fileName"
+                    try { result.outputFile.delete() } catch (_: Exception) {}
+                } else {
+                    val exportsDir = File(context.filesDir, "exports").apply { if (!exists()) mkdirs() }
+                    val exportFile = File(exportsDir, fileName)
+                    result.outputFile.copyTo(exportFile, overwrite = true)
+                    try { result.outputFile.delete() } catch (_: Exception) {}
+                    finalPath = exportFile.absolutePath
+                    sourceLoc = exportFile.absolutePath
+                }
+
                 repository.insertDocument(
                     DocumentEntity(
                         title = title,
-                        fileName = exportFile.name,
-                        filePath = exportFile.absolutePath,
-                        sourceLocation = exportFile.absolutePath,
+                        fileName = fileName,
+                        filePath = finalPath,
+                        sourceLocation = sourceLoc,
                         folderId = doc?.folderId,
                         pageCount = _uiState.value.totalPages,
-                        fileSizeBytes = exportFile.length(),
+                        fileSizeBytes = fileSize,
                         currentPage = 0,
                         tags = "Compressed, Exported"
                     )
                 )
-
-                // Also save to device's public Downloads directory
-                ShareHelper.savePdfToDownloads(context, exportFile)
 
                 _uiState.update {
                     val statusText = if (result.isLarger) {

@@ -404,27 +404,40 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     _userMessage.value = "Compressed file is empty or missing"
                     return@launch
                 }
-                val exportsDir = File(context.filesDir, "exports").apply { if (!exists()) mkdirs() }
-                val exportFile = File(exportsDir, result.outputFile.name)
-                result.outputFile.copyTo(exportFile, overwrite = true)
-
                 val title = "${doc?.title ?: "Document"} (Compressed)"
+                val fileName = result.outputFile.name
+                val fileSize = result.outputFile.length()
+
+                // Save directly to device's public Downloads directory and reference it without private copies
+                val downloadUri = ShareHelper.savePdfToDownloads(context, result.outputFile)
+                val finalPath: String
+                val sourceLoc: String
+                if (downloadUri != null) {
+                    finalPath = downloadUri.toString()
+                    sourceLoc = "Downloads: $fileName"
+                    try { result.outputFile.delete() } catch (_: Exception) {}
+                } else {
+                    val exportsDir = File(context.filesDir, "exports").apply { if (!exists()) mkdirs() }
+                    val exportFile = File(exportsDir, fileName)
+                    result.outputFile.copyTo(exportFile, overwrite = true)
+                    try { result.outputFile.delete() } catch (_: Exception) {}
+                    finalPath = exportFile.absolutePath
+                    sourceLoc = exportFile.absolutePath
+                }
+
                 repository.insertDocument(
                     DocumentEntity(
                         title = title,
-                        fileName = exportFile.name,
-                        filePath = exportFile.absolutePath,
-                        sourceLocation = exportFile.absolutePath,
+                        fileName = fileName,
+                        filePath = finalPath,
+                        sourceLocation = sourceLoc,
                         folderId = doc?.folderId,
                         pageCount = doc?.pageCount ?: 1,
-                        fileSizeBytes = exportFile.length(),
+                        fileSizeBytes = fileSize,
                         currentPage = 0,
                         tags = "Compressed, Exported"
                     )
                 )
-
-                // Also save to device's public Downloads directory
-                ShareHelper.savePdfToDownloads(context, exportFile)
 
                 _compressingDoc.value = null
                 _compressionResult.value = null
@@ -475,21 +488,31 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             _isMerging.value = false
             if (result != null) {
                 _mergeResult.value = result
-                // Automatically register merged document in local library
+                // Save merged document directly to public Downloads and reference it without private copies
                 try {
-                    val libDir = File(context.filesDir, "documents").apply { if (!exists()) mkdirs() }
-                    val savedFile = File(libDir, destFile.name)
-                    destFile.copyTo(savedFile, overwrite = true)
+                    val fileSize = destFile.length()
+                    val downloadUri = ShareHelper.savePdfToDownloads(context, destFile)
+                    val finalPath: String
+                    if (downloadUri != null) {
+                        finalPath = downloadUri.toString()
+                        try { destFile.delete() } catch (_: Exception) {}
+                    } else {
+                        val libDir = File(context.filesDir, "documents").apply { if (!exists()) mkdirs() }
+                        val savedFile = File(libDir, destFile.name)
+                        destFile.copyTo(savedFile, overwrite = true)
+                        try { destFile.delete() } catch (_: Exception) {}
+                        finalPath = savedFile.absolutePath
+                    }
 
                     repository.insertDocument(
                         DocumentEntity(
                             title = outputTitle,
-                            fileName = savedFile.name,
-                            filePath = savedFile.absolutePath,
+                            fileName = destFile.name,
+                            filePath = finalPath,
                             sourceLocation = "Merged (${items.size} files)",
                             folderId = null,
                             pageCount = result.totalPageCount,
-                            fileSizeBytes = savedFile.length(),
+                            fileSizeBytes = fileSize,
                             currentPage = 0,
                             tags = "Merged"
                         )

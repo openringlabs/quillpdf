@@ -81,11 +81,11 @@ fun AnnotationCanvas(
                 .fillMaxSize()
                 .testTag("annotation_drawing_canvas")
                 .then(
-                    if (toolType != ToolType.READ) {
+                    if (toolType != ToolType.READ && toolType != ToolType.SELECT) {
                         Modifier.pointerInput(toolType, selectedColor, strokeWidthDp, strokes, textNotes) {
                             when (toolType) {
-                                ToolType.READ -> {
-                                    // Touch events handled by parent vertical scroll
+                                ToolType.READ, ToolType.SELECT -> {
+                                    // Touch events handled by parent vertical scroll / text selection
                                 }
                                 ToolType.PEN, ToolType.HIGHLIGHTER -> {
                             detectDragGestures(

@@ -9,11 +9,13 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
@@ -39,6 +41,7 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [34],
+    qualifiers = "w411dp-h915dp",
     shadows = [
         ShadowPdfDocument::class,
         ShadowPdfRenderer::class,
@@ -220,5 +223,69 @@ class ReaderGestureUiTest {
             "Swiping down when zoomed must scroll backward (expected < $pageAfterSwipeUp, got $pageAfterSwipeDown)",
             pageAfterSwipeDown < pageAfterSwipeUp
         )
+    }
+
+    @Test
+    fun readerScreen_longPressTextSelection_copiesSelectedTextToClipboard() {
+        val sampleFile = File(application.cacheDir, "gesture_test_sample.pdf")
+        PdfEngine.setExtractedPageData(
+            sampleFile.absolutePath,
+            mapOf(
+                0 to PdfEngine.ExtractedPageData(
+                    fullText = "Hello PaperInk",
+                    spans = listOf(
+                        PdfEngine.PositionedTextSpan("Hello", 0.1f, 0.2f, 0.4f, 0.3f),
+                        PdfEngine.PositionedTextSpan("PaperInk", 0.45f, 0.2f, 0.85f, 0.3f)
+                    )
+                )
+            )
+        )
+        viewModel.loadDocument(docId)
+        launchReaderScreen()
+
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            viewModel.uiState.value.getTextSpansForPage(0).isNotEmpty() &&
+                composeTestRule
+                    .onAllNodes(androidx.compose.ui.test.hasTestTag("pdf_page_box_0"))
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+
+        // Switch to Select tool and drag across "Hello" -> "PaperInk", then Copy
+        composeTestRule.onNodeWithTag("tool_select").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("pdf_page_box_0").performTouchInput {
+            swipe(
+                start = Offset(width * 0.25f, height * 0.25f),
+                end = Offset(width * 0.65f, height * 0.25f),
+                durationMillis = 200
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("text_selection_toolbar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("select_all_page_text_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("copy_selected_text_button").performClick()
+        composeTestRule.waitForIdle()
+
+        val clipboard = application.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+        org.junit.Assert.assertEquals("Hello PaperInk", copied)
+    }
+
+    @Test
+    fun readerScreen_overflowExportSheet_displaysSimpleSharePdfOption() {
+        launchReaderScreen()
+
+        composeTestRule.onNodeWithTag("reader_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_item_share_export").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("export_bottom_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("export_option_share_original").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("export_option_share_pdf").assertIsDisplayed()
     }
 }

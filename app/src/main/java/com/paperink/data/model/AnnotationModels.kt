@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.toArgb
 
 enum class ToolType {
     READ,        // Pan & pinch zoom mode
+    SELECT,      // Text selection & copy mode
     PEN,         // Freehand handwriting/drawing
     HIGHLIGHTER, // Semi-transparent text highlighter
     TEXT,        // Tap to type note/comment

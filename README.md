@@ -8,6 +8,7 @@
 [![On-Device OCR](https://img.shields.io/badge/OCR-Google%20ML%20Kit-ff69b4.svg)](https://developers.google.com/ml-kit)
 [![Language](https://img.shields.io/badge/Kotlin-2.0.21-purple.svg)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose%20%2F%20Material%203-4285F4.svg)](https://developer.android.com/jetpack/compose)
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/softchef)
 
 A modern, fast, privacy-focused Android PDF reader, annotator, and organizer crafted with **Kotlin** and **Jetpack Compose (Material 3)**. Styled with an Adobe Acrobat-inspired red-and-white aesthetic, PaperInk PDF brings continuous vertical rendering, fluid multi-touch gestures, offline document organization, secure password protection handling, in-place annotation flattening, **on-device OCR**, and **local LLM intelligence powered by Gemma 4 2B** to mobile devices.
 
@@ -231,6 +232,16 @@ git push origin v2.0.1-beta
   Powering on-device Gemma 4 2B generative AI assistant with GPU shader acceleration.
 - **[Google ML Kit](https://developers.google.com/ml-kit)**:
   On-device Latin script OCR text recognition.
+
+---
+
+## Support
+
+If you find PaperInk PDF helpful, consider supporting its development:
+
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-softchef-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/softchef)
+
+- ☕ [buymeacoffee.com/softchef](https://buymeacoffee.com/softchef)
 
 ---
 

@@ -1,5 +1,8 @@
 package com.paperink.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -16,6 +19,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -65,6 +70,7 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
@@ -83,6 +89,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.UnfoldMore
@@ -149,6 +156,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.paperink.data.model.ReadingMode
 import com.paperink.data.model.ToolType
+import com.paperink.pdf.PdfEngine
 import com.paperink.ui.components.AnnotationCanvas
 import com.paperink.ui.components.BugReportDialog
 import com.paperink.ui.components.ColorPickerRow
@@ -202,6 +210,21 @@ fun ReaderScreen(
     var panOffsetX by remember { mutableFloatStateOf(0f) }
     var panOffsetY by remember { mutableFloatStateOf(0f) }
 
+    // Text Selection state (page index + span index range)
+    var selectionPageIndex by remember { mutableStateOf<Int?>(null) }
+    var selectionStartSpan by remember { mutableStateOf<Int?>(null) }
+    var selectionEndSpan by remember { mutableStateOf<Int?>(null) }
+    var isDraggingSelection by remember { mutableStateOf(false) }
+    var suppressNextTapClear by remember { mutableStateOf(false) }
+
+    val clearTextSelection = {
+        selectionPageIndex = null
+        selectionStartSpan = null
+        selectionEndSpan = null
+        isDraggingSelection = false
+        suppressNextTapClear = false
+    }
+
     val exportSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val thumbnailsSheetState = rememberModalBottomSheetState()
     val searchResultsSheetState = rememberModalBottomSheetState()
@@ -210,13 +233,21 @@ fun ReaderScreen(
 
     val verticalLazyListState = rememberLazyListState()
 
-    // Reset zoom, pan, and scroll position when switching to a different document
+    // Reset zoom, pan, selection, and scroll position when switching to a different document
     LaunchedEffect(uiState.document?.id) {
         zoomScale = 1f
         panOffsetX = 0f
         panOffsetY = 0f
+        clearTextSelection()
         if (uiState.document != null) {
             verticalLazyListState.scrollToItem(uiState.currentPageIndex)
+        }
+    }
+
+    // Clear active text selection when switching to a drawing/editing tool
+    LaunchedEffect(uiState.activeTool) {
+        if (uiState.activeTool != ToolType.READ && uiState.activeTool != ToolType.SELECT) {
+            clearTextSelection()
         }
     }
 
@@ -845,6 +876,18 @@ fun ReaderScreen(
                             }
                         )
 
+                        // Text Selection & Copy tool
+                        ToolButton(
+                            icon = Icons.Default.SelectAll,
+                            label = "Select",
+                            isSelected = uiState.activeTool == ToolType.SELECT,
+                            testTag = "tool_select",
+                            onClick = {
+                                viewModel.selectTool(ToolType.SELECT)
+                                showColorPicker = false
+                            }
+                        )
+
                         // Pen tool with custom ink color indicator
                         ToolButtonWithColorDot(
                             icon = Icons.Default.Brush,
@@ -1024,6 +1067,13 @@ fun ReaderScreen(
                         .pointerInput(uiState.activeTool) {
                             if (uiState.activeTool == ToolType.READ) {
                                 detectTapGestures(
+                                    onTap = {
+                                        if (suppressNextTapClear) {
+                                            suppressNextTapClear = false
+                                        } else if (selectionPageIndex != null) {
+                                            clearTextSelection()
+                                        }
+                                    },
                                     onDoubleTap = {
                                         if (zoomScale > 1.2f) {
                                             zoomScale = 1f
@@ -1077,7 +1127,7 @@ fun ReaderScreen(
                                             }
 
                                             event.changes.forEach { it.consume() }
-                                        } else if (downPointers.size == 1 && !isMultiTouch && zoomScale > 1.05f) {
+                                        } else if (downPointers.size == 1 && !isMultiTouch && !isDraggingSelection && zoomScale > 1.05f) {
                                             // Convert local (scaled) pointer delta to screen pixels so panning matches finger speed 1:1
                                             val pan = event.calculatePan()
                                             val screenPan = pan * zoomScale
@@ -1136,6 +1186,10 @@ fun ReaderScreen(
                         val pageMatches = uiState.getSearchMatchesForPage(pageIdx)
                         val isCurrentMatch = uiState.isSearchActive && uiState.currentMatch?.pageIndex == pageIdx
                         val activeMatchId = if (uiState.isSearchActive) uiState.currentMatch?.matchId else null
+                        val pageSpans = uiState.getTextSpansForPage(pageIdx)
+                        val selectedRange = if (selectionPageIndex == pageIdx && selectionStartSpan != null && selectionEndSpan != null) {
+                            minOf(selectionStartSpan!!, selectionEndSpan!!)..maxOf(selectionStartSpan!!, selectionEndSpan!!)
+                        } else null
                         PdfPageCard(
                             documentKey = uiState.document?.id ?: uiState.document?.filePath,
                             pageIndex = pageIdx,
@@ -1145,12 +1199,30 @@ fun ReaderScreen(
                             strokeWidthDp = uiState.strokeWidth,
                             strokes = uiState.getStrokesForPage(pageIdx),
                             textNotes = uiState.getTextsForPage(pageIdx),
+                            textSpans = pageSpans,
+                            selectedSpanRange = selectedRange,
                             searchMatches = pageMatches,
                             activeMatchId = activeMatchId,
                             searchQuery = uiState.pdfSearchQuery,
                             isCurrentSearchMatch = isCurrentMatch,
                             onSelectSearchMatch = { match ->
                                 viewModel.jumpToSearchMatchById(match.matchId)
+                            },
+                            onStartTextSelection = { spanIdx ->
+                                selectionPageIndex = pageIdx
+                                selectionStartSpan = spanIdx
+                                selectionEndSpan = spanIdx
+                                isDraggingSelection = true
+                                suppressNextTapClear = true
+                            },
+                            onUpdateTextSelection = { spanIdx ->
+                                if (selectionPageIndex == pageIdx) {
+                                    selectionEndSpan = spanIdx
+                                    suppressNextTapClear = false
+                                }
+                            },
+                            onEndTextSelectionDrag = {
+                                isDraggingSelection = false
                             },
                             onAddStroke = { viewModel.addStroke(pageIdx, it) },
                             onDeleteStroke = { viewModel.deleteStroke(pageIdx, it) },
@@ -1159,6 +1231,94 @@ fun ReaderScreen(
                             onUpdateTextNote = { viewModel.updateTextNote(pageIdx, it) },
                             loadBitmap = { viewModel.getPageBitmap(pageIdx) }
                         )
+                    }
+                }
+            }
+
+            // Floating Text Selection & Copy Action Pill
+            val activeSelectionPage = selectionPageIndex
+            val activeStart = selectionStartSpan
+            val activeEnd = selectionEndSpan
+            val selectedSpans = if (activeSelectionPage != null && activeStart != null && activeEnd != null) {
+                val spans = uiState.getTextSpansForPage(activeSelectionPage)
+                val lo = minOf(activeStart, activeEnd).coerceIn(0, (spans.size - 1).coerceAtLeast(0))
+                val hi = maxOf(activeStart, activeEnd).coerceIn(0, (spans.size - 1).coerceAtLeast(0))
+                if (spans.isNotEmpty()) spans.subList(lo, hi + 1) else emptyList()
+            } else {
+                emptyList()
+            }
+            val selectedText = selectedSpans.joinToString(" ") { it.text.trim() }.trim()
+
+            if (selectedText.isNotEmpty() && activeSelectionPage != null) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    tonalElevation = 8.dp,
+                    shadowElevation = 8.dp,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                        .testTag("text_selection_toolbar")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        TextButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("PDF Text", selectedText))
+                                clearTextSelection()
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar("Copied to clipboard")
+                                }
+                            },
+                            modifier = Modifier.testTag("copy_selected_text_button")
+                        ) {
+                            Icon(
+                                Icons.Default.ContentCopy,
+                                contentDescription = "Copy",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Copy", fontWeight = FontWeight.SemiBold)
+                        }
+
+                        TextButton(
+                            onClick = {
+                                val pageSpansCount = uiState.getTextSpansForPage(activeSelectionPage).size
+                                if (pageSpansCount > 0) {
+                                    selectionStartSpan = 0
+                                    selectionEndSpan = pageSpansCount - 1
+                                }
+                            },
+                            modifier = Modifier.testTag("select_all_page_text_button")
+                        ) {
+                            Icon(
+                                Icons.Default.SelectAll,
+                                contentDescription = "Select All",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Select All")
+                        }
+
+                        IconButton(
+                            onClick = { clearTextSelection() },
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("clear_selection_button")
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Clear selection",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1212,6 +1372,7 @@ fun ReaderScreen(
             currentPage = uiState.currentPageIndex,
             onDismiss = { showExportSheet = false },
             onPrintClicked = { viewModel.printCurrentDocument(context) },
+            onShareOriginalPdf = { viewModel.shareOriginalPdf(context) },
             onShareAnnotatedPdf = { viewModel.shareAnnotatedPdf(context) },
             onExportPageImage = { viewModel.exportCurrentPageImage(context) },
             onCompressClicked = {
@@ -1438,11 +1599,16 @@ private fun PdfPageCard(
     strokeWidthDp: Float,
     strokes: List<com.paperink.data.model.StrokeAnnotation>,
     textNotes: List<com.paperink.data.model.TextAnnotation>,
+    textSpans: List<PdfEngine.PositionedTextSpan> = emptyList(),
+    selectedSpanRange: IntRange? = null,
     searchMatches: List<com.paperink.data.model.PdfSearchMatch> = emptyList(),
     activeMatchId: Long? = null,
     searchQuery: String = "",
     isCurrentSearchMatch: Boolean = false,
     onSelectSearchMatch: (com.paperink.data.model.PdfSearchMatch) -> Unit = {},
+    onStartTextSelection: (Int) -> Unit = {},
+    onUpdateTextSelection: (Int) -> Unit = {},
+    onEndTextSelectionDrag: () -> Unit = {},
     onAddStroke: (com.paperink.data.model.StrokeAnnotation) -> Unit,
     onDeleteStroke: (Long) -> Unit,
     onAddTextNote: (com.paperink.data.model.TextAnnotation) -> Unit,
@@ -1573,6 +1739,54 @@ private fun PdfPageCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(aspectRatio)
+                        .testTag("pdf_page_box_$pageIndex")
+                        .pointerInput(activeTool, textSpans) {
+                            if (activeTool == ToolType.SELECT && textSpans.isNotEmpty()) {
+                                detectDragGestures(
+                                    onDragStart = { offset ->
+                                        val normX = (offset.x / size.width).coerceIn(0f, 1f)
+                                        val normY = (offset.y / size.height).coerceIn(0f, 1f)
+                                        val hitIdx = findNearestSpanIndex(textSpans, normX, normY)
+                                        if (hitIdx != null) {
+                                            onStartTextSelection(hitIdx)
+                                        }
+                                    },
+                                    onDrag = { change, _ ->
+                                        change.consume()
+                                        val normX = (change.position.x / size.width).coerceIn(0f, 1f)
+                                        val normY = (change.position.y / size.height).coerceIn(0f, 1f)
+                                        val hitIdx = findNearestSpanIndex(textSpans, normX, normY, maxDistance = 0.30f)
+                                        if (hitIdx != null) {
+                                            onUpdateTextSelection(hitIdx)
+                                        }
+                                    },
+                                    onDragEnd = { onEndTextSelectionDrag() },
+                                    onDragCancel = { onEndTextSelectionDrag() }
+                                )
+                            } else if (activeTool == ToolType.READ && textSpans.isNotEmpty()) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { offset ->
+                                        val normX = (offset.x / size.width).coerceIn(0f, 1f)
+                                        val normY = (offset.y / size.height).coerceIn(0f, 1f)
+                                        val hitIdx = findNearestSpanIndex(textSpans, normX, normY)
+                                        if (hitIdx != null) {
+                                            onStartTextSelection(hitIdx)
+                                        }
+                                    },
+                                    onDrag = { change, _ ->
+                                        change.consume()
+                                        val normX = (change.position.x / size.width).coerceIn(0f, 1f)
+                                        val normY = (change.position.y / size.height).coerceIn(0f, 1f)
+                                        val hitIdx = findNearestSpanIndex(textSpans, normX, normY, maxDistance = 0.30f)
+                                        if (hitIdx != null) {
+                                            onUpdateTextSelection(hitIdx)
+                                        }
+                                    },
+                                    onDragEnd = { onEndTextSelectionDrag() },
+                                    onDragCancel = { onEndTextSelectionDrag() }
+                                )
+                            }
+                        }
                 ) {
                     Image(
                         bitmap = bitmap.asImageBitmap(),
@@ -1580,6 +1794,29 @@ private fun PdfPageCard(
                         modifier = Modifier.fillMaxSize(),
                         colorFilter = ReadingModeFilters.getColorFilter(readingMode)
                     )
+
+                    // Text Selection Highlight Overlay
+                    if (selectedSpanRange != null && textSpans.isNotEmpty()) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val canvasW = size.width
+                            val canvasH = size.height
+                            val lo = selectedSpanRange.first.coerceIn(0, textSpans.lastIndex)
+                            val hi = selectedSpanRange.last.coerceIn(0, textSpans.lastIndex)
+                            for (idx in lo..hi) {
+                                val span = textSpans[idx]
+                                val left = span.normLeft * canvasW
+                                val top = span.normTop * canvasH
+                                val w = ((span.normRight - span.normLeft) * canvasW).coerceAtLeast(10f)
+                                val h = ((span.normBottom - span.normTop) * canvasH).coerceAtLeast(12f)
+                                drawRoundRect(
+                                    color = Color(0xFF2563EB).copy(alpha = 0.30f),
+                                    topLeft = Offset(left, top),
+                                    size = Size(w, h),
+                                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                                )
+                            }
+                        }
+                    }
 
                     // Search Highlight Layer on PDF Page
                     if (searchMatches.isNotEmpty()) {
@@ -1772,6 +2009,38 @@ private fun ToolButtonWithColorDot(
             )
         }
     }
+}
+
+private fun findNearestSpanIndex(
+    spans: List<PdfEngine.PositionedTextSpan>,
+    normX: Float,
+    normY: Float,
+    maxDistance: Float = 0.14f
+): Int? {
+    if (spans.isEmpty()) return null
+    // Direct hit check with generous touch padding
+    val padX = 0.02f
+    val padY = 0.025f
+    spans.forEachIndexed { index, span ->
+        if (normX in (span.normLeft - padX)..(span.normRight + padX) &&
+            normY in (span.normTop - padY)..(span.normBottom + padY)
+        ) {
+            return index
+        }
+    }
+    // Nearest span fallback within maxDistance
+    var bestIdx: Int? = null
+    var bestDist = maxDistance
+    spans.forEachIndexed { index, span ->
+        val cx = (span.normLeft + span.normRight) * 0.5f
+        val cy = (span.normTop + span.normBottom) * 0.5f
+        val dist = kotlin.math.hypot(normX - cx, normY - cy)
+        if (dist < bestDist) {
+            bestDist = dist
+            bestIdx = index
+        }
+    }
+    return bestIdx
 }
 
 @Composable

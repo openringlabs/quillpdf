@@ -39,6 +39,7 @@ fun ExportBottomSheet(
     currentPage: Int,
     onDismiss: () -> Unit,
     onPrintClicked: () -> Unit,
+    onShareOriginalPdf: () -> Unit = {},
     onShareAnnotatedPdf: () -> Unit,
     onExportPageImage: () -> Unit,
     onCompressClicked: () -> Unit = {},
@@ -80,6 +81,17 @@ fun ExportBottomSheet(
 
             ExportOptionRow(
                 icon = Icons.Default.Share,
+                title = "Share PDF",
+                description = "Share the original PDF directly without re-rendering",
+                testTag = "export_option_share_original",
+                onClick = {
+                    onDismiss()
+                    onShareOriginalPdf()
+                }
+            )
+
+            ExportOptionRow(
+                icon = Icons.Default.Description,
                 title = "Share Annotated PDF",
                 description = "Share complete PDF with burned pen strokes & highlights",
                 testTag = "export_option_share_pdf",

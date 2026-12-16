@@ -53,6 +53,11 @@ object PdfEngine {
     fun clearCache() {
         memoryCache.evictAll()
         closeRenderer()
+        try {
+            appContext?.cacheDir?.listFiles { f ->
+                f.isFile && f.name.startsWith("seekable_") && f.name.endsWith(".pdf")
+            }?.forEach { it.delete() }
+        } catch (_: Exception) {}
     }
 
     private var appContext: Context? = null
