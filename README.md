@@ -1,6 +1,6 @@
-# PaperInk PDF (Paperlink)
+# QuillPDF
 
-[![Release](https://img.shields.io/badge/Release-v2.0.2--beta-orange.svg)](https://github.com/ahzamali/paperlink/releases)
+[![Release](https://img.shields.io/badge/Release-v2.0.2--beta-orange.svg)](https://github.com/broken-as-designed/quillpdf/releases)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(API%2026%2B)-green.svg)](https://developer.android.com)
 [![Target SDK](https://img.shields.io/badge/Target%20SDK-36%20(Android%2015)-brightgreen.svg)](https://developer.android.com/about/versions/15)
@@ -9,7 +9,7 @@
 [![Language](https://img.shields.io/badge/Kotlin-2.0.21-purple.svg)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose%20%2F%20Material%203-4285F4.svg)](https://developer.android.com/jetpack/compose)
 
-A modern, fast, privacy-focused Android PDF reader, annotator, and organizer crafted with **Kotlin** and **Jetpack Compose (Material 3)**. Styled with an Adobe Acrobat-inspired red-and-white aesthetic, PaperInk PDF brings continuous vertical rendering, fluid multi-touch gestures, offline document organization, secure password protection handling, in-place annotation flattening, **on-device OCR**, and **local LLM intelligence powered by Gemma 4 2B** to mobile devices.
+A modern, fast, privacy-focused Android PDF reader, annotator, and organizer crafted with **Kotlin** and **Jetpack Compose (Material 3)**. Styled with an Adobe Acrobat-inspired red-and-white aesthetic, QuillPDF brings continuous vertical rendering, fluid multi-touch gestures, offline document organization, secure password protection handling, in-place annotation flattening, **on-device OCR**, and **local LLM intelligence powered by Gemma 4 2B** to mobile devices.
 
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/softchef)
 
@@ -104,7 +104,7 @@ A modern, fast, privacy-focused Android PDF reader, annotator, and organizer cra
 
 ## Architecture & Technology Stack
 
-PaperInk PDF follows modern Android architectural recommendations (Unidirectional Data Flow and MVVM):
+QuillPDF follows modern Android architectural recommendations (Unidirectional Data Flow and MVVM):
 
 - **Language**: [Kotlin](https://kotlinlang.org/) (2.0.21)
 - **UI Framework**: [Jetpack Compose](https://developer.android.com/jetpack/compose) with [Material 3](https://m3.material.io/)
@@ -120,7 +120,7 @@ PaperInk PDF follows modern Android architectural recommendations (Unidirectiona
 ## Project Structure
 
 ```
-paperink-pdf/
+quillpdf/
 ├── .github/
 │   └── workflows/
 │       ├── android-ci.yml         # Automated CI: unit tests & debug APK artifact build
@@ -162,14 +162,14 @@ paperink-pdf/
 
 ### Clone the Repository
 ```bash
-git clone https://github.com/ahzamali/paperlink.git
-cd paperlink
+git clone https://github.com/broken-as-designed/quillpdf.git
+cd quillpdf
 ```
 
 ### Firebase Setup (Optional)
 If you wish to enable Firebase Analytics or Crashlytics:
 1. Create a project in the [Firebase Console](https://console.firebase.google.com/).
-2. Add an Android app with package name `com.paperink` (or your custom package ID).
+2. Add an Android app with package name `com.opensinglabs.quillpdf` (or your custom package ID).
 3. Download `google-services.json` and place it in the `app/` folder.
 
 ---
@@ -204,17 +204,17 @@ app/build/outputs/apk/debug/app-debug.apk
 
 ## Continuous Integration & Automated Releases
 
-PaperInk PDF comes with fully configured GitHub Actions workflows:
+QuillPDF comes with fully configured GitHub Actions workflows:
 
 1. **Android CI (`.github/workflows/android-ci.yml`)**:
    - Triggers on every push and pull request to `main`.
    - Sets up JDK 21 and Android SDK 36.
    - Executes all Robolectric and JUnit unit tests.
-   - Compiles the debug APK and uploads it as an artifact (`paperlink-debug-apk`).
+   - Compiles the debug APK and uploads it as an artifact (`quillpdf-debug-apk`).
 
 2. **Automated Releases (`.github/workflows/release.yml`)**:
    - Triggers whenever a version tag matching `v*` (e.g. `v2.0.1-beta`) is pushed to GitHub.
-   - Compiles the APK and publishes it directly as a downloadable asset (`paperink-pdf-<version>.apk`).
+   - Compiles the APK and publishes it directly as a downloadable asset (`quillpdf-<version>.apk`).
    - Automatically marks releases matching `*beta*` or `*alpha*` as Pre-releases on GitHub.
 
 To create and publish a new release:
@@ -238,7 +238,7 @@ git push origin v2.0.1-beta
 
 ## Support
 
-If you find PaperInk PDF helpful, consider supporting its development:
+If you find QuillPDF helpful, consider supporting its development:
 
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-softchef-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/softchef)
 
@@ -248,7 +248,7 @@ If you find PaperInk PDF helpful, consider supporting its development:
 
 ## License
 
-PaperInk PDF is licensed under the **Apache License, Version 2.0**. See the [LICENSE](LICENSE) file for details.
+QuillPDF is licensed under the **Apache License, Version 2.0**. See the [LICENSE](LICENSE) file for details.
 
 ```
 Copyright 2026 Ahzam Ali

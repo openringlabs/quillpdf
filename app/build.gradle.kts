@@ -10,11 +10,11 @@ plugins {
 }
 
 android {
-  namespace = "com.paperink"
+  namespace = "com.opensinglabs.quillpdf"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.paperink"
+    applicationId = "com.opensinglabs.quillpdf"
     minSdk = 24
     targetSdk = 36
     versionCode = 9

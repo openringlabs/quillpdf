@@ -55,17 +55,17 @@ jobs:
 
       - name: Prepare Release Artifact
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/paperink-pdf-${{ github.ref_name }}.apk
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/quillpdf-${{ github.ref_name }}.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: PaperInk PDF ${{ github.ref_name }}
+          name: QuillPDF ${{ github.ref_name }}
           draft: false
           prerelease: ${{ contains(github.ref_name, 'beta') }}
           body_path: ${{ hashFiles('Release_Notes_v1.0.0.md') != '' && 'Release_Notes_v1.0.0.md' || '' }}
           generate_release_notes: true
           files: |
-            app/build/outputs/apk/debug/paperink-pdf-${{ github.ref_name }}.apk
+            app/build/outputs/apk/debug/quillpdf-${{ github.ref_name }}.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

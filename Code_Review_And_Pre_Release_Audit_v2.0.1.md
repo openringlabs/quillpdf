@@ -18,7 +18,7 @@ This audit reviews all 20 modified and newly added files (2,218 additions), iden
 
 ## 1. Code Review Findings by Component
 
-### A. Android AI & Model Management (`com.paperink.ai`)
+### A. Android AI & Model Management (`com.opensinglabs.quillpdf.ai`)
 
 | Component | Status | Finding / Recommendation |
 |---|---|---|
@@ -29,7 +29,7 @@ This audit reviews all 20 modified and newly added files (2,218 additions), iden
 
 ---
 
-### B. PDF & OCR Engine (`com.paperink.pdf`)
+### B. PDF & OCR Engine (`com.opensinglabs.quillpdf.pdf`)
 
 | Component | Status | Finding / Recommendation |
 |---|---|---|

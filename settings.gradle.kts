@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "PaperInk PDF"
+rootProject.name = "QuillPDF"
 
 include(":app")

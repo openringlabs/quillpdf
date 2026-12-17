@@ -2,7 +2,7 @@
 
 **Release Version:** `v1.0.0`  
 **Version Code:** `9`  
-**Package:** `com.paperink`  
+**Package:** `com.opensinglabs.quillpdf`  
 **Date:** November 14, 2026  
 
 ---
