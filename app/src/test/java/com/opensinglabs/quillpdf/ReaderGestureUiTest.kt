@@ -95,6 +95,9 @@ class ReaderGestureUiTest {
                 )
             }
         }
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            viewModel.uiState.value.document != null
+        }
         composeTestRule.waitForIdle()
     }
 

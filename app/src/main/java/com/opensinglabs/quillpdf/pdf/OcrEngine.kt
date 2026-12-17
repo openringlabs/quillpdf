@@ -113,18 +113,37 @@ object OcrEngine {
                     if (fullTextBuilder.isNotEmpty()) fullTextBuilder.append(" ")
                     fullTextBuilder.append(lineText)
 
-                    // Line bounding box mapped to normalized 0f..1f coordinates
-                    val box: Rect? = line.boundingBox
-                    if (box != null) {
-                        spans.add(
-                            PdfEngine.PositionedTextSpan(
-                                text = lineText,
-                                normLeft = (box.left.toFloat() / bWidth).coerceIn(0f, 1f),
-                                normTop = (box.top.toFloat() / bHeight).coerceIn(0f, 1f),
-                                normRight = (box.right.toFloat() / bWidth).coerceIn(0f, 1f),
-                                normBottom = (box.bottom.toFloat() / bHeight).coerceIn(0f, 1f)
+                    // Use exact word-level bounding boxes from ML Kit elements for accurate selection
+                    val elements = line.elements
+                    if (elements.isNotEmpty()) {
+                        for (element in elements) {
+                            val wordText = element.text.trim()
+                            val box: Rect? = element.boundingBox
+                            if (wordText.isNotBlank() && box != null) {
+                                spans.add(
+                                    PdfEngine.PositionedTextSpan(
+                                        text = wordText,
+                                        normLeft = (box.left.toFloat() / bWidth).coerceIn(0f, 1f),
+                                        normTop = (box.top.toFloat() / bHeight).coerceIn(0f, 1f),
+                                        normRight = (box.right.toFloat() / bWidth).coerceIn(0f, 1f),
+                                        normBottom = (box.bottom.toFloat() / bHeight).coerceIn(0f, 1f)
+                                    )
+                                )
+                            }
+                        }
+                    } else {
+                        val box: Rect? = line.boundingBox
+                        if (box != null) {
+                            spans.add(
+                                PdfEngine.PositionedTextSpan(
+                                    text = lineText,
+                                    normLeft = (box.left.toFloat() / bWidth).coerceIn(0f, 1f),
+                                    normTop = (box.top.toFloat() / bHeight).coerceIn(0f, 1f),
+                                    normRight = (box.right.toFloat() / bWidth).coerceIn(0f, 1f),
+                                    normBottom = (box.bottom.toFloat() / bHeight).coerceIn(0f, 1f)
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }

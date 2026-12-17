@@ -207,7 +207,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun checkAndSeedSampleGuide() {
         val app = getApplication<Application>()
         val sampleDir = File(app.cacheDir, "sample_docs").apply { if (!exists()) mkdirs() }
-        val guideFile = File(sampleDir, "paperink_guide.pdf")
+        val guideFile = File(sampleDir, "quillpdf_guide.pdf")
 
         if (!guideFile.exists()) {
             PdfEngine.generateSamplePdf(guideFile, 1)
@@ -216,10 +216,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val allDocs = repository.allDocuments.stateIn(viewModelScope).value
         if (allDocs.isEmpty() && guideFile.exists()) {
             val entity = DocumentEntity(
-                title = "PaperInk User Guide & Tutorial",
-                fileName = "paperink_guide.pdf",
+                title = "QuillPDF User Guide & Tutorial",
+                fileName = "quillpdf_guide.pdf",
                 filePath = guideFile.absolutePath,
-                sourceLocation = "Sample: /storage/paperink_guide.pdf",
+                sourceLocation = "Sample: /storage/quillpdf_guide.pdf",
                 folderId = null,
                 pageCount = 2,
                 fileSizeBytes = guideFile.length(),

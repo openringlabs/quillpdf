@@ -218,11 +218,6 @@ fun LibraryScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Text(
-                                    text = "Storage PDF Reader",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }
@@ -448,28 +443,19 @@ fun LibraryScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Default page prominently shows last opened PDF from mass storage
-                    if (uiState.searchQuery.isBlank()) {
-                        uiState.lastOpenedDocument?.let { lastDoc ->
-                            item(key = "last_opened_hero") {
-                                LastOpenedHeroCard(
-                                    document = lastDoc,
-                                    onResumeClick = { onOpenDocument(lastDoc.id) },
-                                    onOpenUrlClick = { showOpenUrlDialog = true }
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = if (uiState.sortMode == SortMode.RECENT) {
-                                        "Recent Documents (${uiState.documents.size})"
-                                    } else {
-                                        "Storage Documents (${uiState.documents.size})"
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 4.dp)
-                                )
-                            }
+                    if (uiState.searchQuery.isBlank() && uiState.documents.isNotEmpty()) {
+                        item(key = "recent_documents_header") {
+                            Text(
+                                text = if (uiState.sortMode == SortMode.RECENT) {
+                                    "Recent Documents (${uiState.documents.size})"
+                                } else {
+                                    "Documents (${uiState.documents.size})"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
                         }
                     }
 

@@ -1896,7 +1896,7 @@ object PdfEngine {
         }
 
         if (sampleType == 1) {
-            // Document 1: PaperInk User Guide (2 Pages)
+            // Document 1: QuillPDF User Guide (2 Pages)
             // Page 1
             var pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
             var page = document.startPage(pageInfo)
@@ -1906,7 +1906,7 @@ object PdfEngine {
             val topBarPaint = Paint().apply { color = Color.rgb(37, 99, 235) }
             canvas.drawRect(0f, 0f, pageWidth.toFloat(), 12f, topBarPaint)
 
-            canvas.drawText("PaperInk PDF Reader & Editor", 40f, 60f, titlePaint)
+            canvas.drawText("QuillPDF Reader & Editor", 40f, 60f, titlePaint)
             canvas.drawText("Offline Reading, Annotation & Document Management Guide", 40f, 85f, subtitlePaint)
 
             canvas.drawRoundRect(RectF(40f, 105f, (pageWidth - 40).toFloat(), 185f), 10f, 10f, accentBoxPaint)
@@ -1959,7 +1959,7 @@ object PdfEngine {
                 color = Color.rgb(148, 163, 184)
                 textSize = 9.5f
             }
-            canvas.drawText("PaperInk PDF • Page 1 of 2", (pageWidth / 2f) - 50f, 810f, footerPaint)
+            canvas.drawText("QuillPDF • Page 1 of 2", (pageWidth / 2f) - 50f, 810f, footerPaint)
             document.finishPage(page)
 
             // Page 2
@@ -2002,7 +2002,7 @@ object PdfEngine {
             }
 
             canvas.drawText("Tip: Tap the Pen icon at the bottom and sign your name in the signature box above!", 40f, currentY + 15f, subtitlePaint)
-            canvas.drawText("PaperInk PDF • Page 2 of 2", (pageWidth / 2f) - 50f, 810f, footerPaint)
+            canvas.drawText("QuillPDF • Page 2 of 2", (pageWidth / 2f) - 50f, 810f, footerPaint)
             document.finishPage(page)
         } else {
             // Document 2: Research & Architecture Plan (3 Pages)
@@ -2037,7 +2037,7 @@ object PdfEngine {
                     color = Color.rgb(148, 163, 184)
                     textSize = 9.5f
                 }
-                canvas.drawText("PaperInk PDF • Page $p of 3", (pageWidth / 2f) - 50f, 810f, footerPaint)
+                canvas.drawText("QuillPDF • Page $p of 3", (pageWidth / 2f) - 50f, 810f, footerPaint)
                 document.finishPage(page)
             }
         }

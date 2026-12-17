@@ -25,7 +25,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
-import androidx.compose.ui.graphics.graphicsLayer
 import com.opensinglabs.quillpdf.ui.components.CompressPdfDialog
 import com.opensinglabs.quillpdf.ui.components.PasswordPromptDialog
 import androidx.compose.material.icons.filled.Lock
@@ -143,6 +142,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -219,6 +220,8 @@ fun ReaderScreen(
     var selectionEndSpan by remember { mutableStateOf<Int?>(null) }
     var isDraggingSelection by remember { mutableStateOf(false) }
     var suppressNextTapClear by remember { mutableStateOf(false) }
+    var listCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var selectionCardCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     val clearTextSelection = {
         selectionPageIndex = null
@@ -226,6 +229,28 @@ fun ReaderScreen(
         selectionEndSpan = null
         isDraggingSelection = false
         suppressNextTapClear = false
+        selectionCardCoordinates = null
+    }
+
+    fun isTouchNearSelectionHandle(listOffset: Offset): Boolean {
+        val selPage = selectionPageIndex ?: return false
+        val startIdx = selectionStartSpan ?: return false
+        val endIdx = selectionEndSpan ?: return false
+        val listCoords = listCoordinates ?: return false
+        val cardCoords = selectionCardCoordinates ?: return false
+        if (!listCoords.isAttached || !cardCoords.isAttached) return false
+        val spans = uiState.getTextSpansForPage(selPage)
+        if (spans.isEmpty()) return false
+        val lo = minOf(startIdx, endIdx).coerceIn(0, spans.lastIndex)
+        val hi = maxOf(startIdx, endIdx).coerceIn(0, spans.lastIndex)
+        val cardPos = cardCoords.localPositionOf(listCoords, listOffset)
+        val cardW = cardCoords.size.width.toFloat().coerceAtLeast(1f)
+        val cardH = cardCoords.size.height.toFloat().coerceAtLeast(1f)
+        val normX = cardPos.x / cardW
+        val normY = cardPos.y / cardH
+        val distStart = kotlin.math.hypot(normX - spans[lo].normLeft, normY - spans[lo].normBottom)
+        val distEnd = kotlin.math.hypot(normX - spans[hi].normRight, normY - spans[hi].normBottom)
+        return distStart < 0.09f || distEnd < 0.09f
     }
 
     val exportSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1056,6 +1081,7 @@ fun ReaderScreen(
                 // Continuous Vertical Scrolling List of Pages with Pinch-to-zoom & Pan
                 LazyColumn(
                     state = verticalLazyListState,
+                    userScrollEnabled = uiState.activeTool != ToolType.SELECT && !isDraggingSelection,
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("vertical_pdf_page_list")
@@ -1089,6 +1115,7 @@ fun ReaderScreen(
                                 )
                             }
                         }
+                        .onGloballyPositioned { listCoordinates = it }
                         .pointerInput(uiState.activeTool) {
                             if (uiState.activeTool == ToolType.READ) {
                                 awaitEachGesture {
@@ -1097,7 +1124,8 @@ fun ReaderScreen(
                                     var hasPassedSlop = false
                                     val touchSlop = viewConfiguration.touchSlop
 
-                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    val firstDown = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    val isHandleTouch = isTouchNearSelectionHandle(firstDown.position)
 
                                     do {
                                         // Use PointerEventPass.Initial so we intercept before LazyColumn's
@@ -1130,7 +1158,7 @@ fun ReaderScreen(
                                             }
 
                                             event.changes.forEach { it.consume() }
-                                        } else if (downPointers.size == 1 && !isMultiTouch && !isDraggingSelection && zoomScale > 1.05f) {
+                                        } else if (downPointers.size == 1 && !isMultiTouch && !isDraggingSelection && !isHandleTouch && zoomScale > 1.05f) {
                                             // Convert local (scaled) pointer delta to screen pixels so panning matches finger speed 1:1
                                             val pan = event.calculatePan()
                                             val screenPan = pan * zoomScale
@@ -1169,19 +1197,6 @@ fun ReaderScreen(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    if (uiState.showOcrPrompt || uiState.isOcrScanning) {
-                        item(key = "ocr_banner_card") {
-                            com.opensinglabs.quillpdf.ui.components.OcrBannerCard(
-                                isScanning = uiState.isOcrScanning,
-                                progress = uiState.ocrProgress,
-                                currentPage = uiState.ocrCurrentPage,
-                                totalPages = uiState.totalPages,
-                                onStartOcr = { viewModel.runOcr() },
-                                onDismiss = { viewModel.dismissOcrPrompt() }
-                            )
-                        }
-                    }
-
                     items(
                         count = uiState.totalPages,
                         key = { "${uiState.document?.id ?: "doc"}_$it" }
@@ -1235,6 +1250,14 @@ fun ReaderScreen(
                             },
                             onEndTextSelectionDrag = {
                                 isDraggingSelection = false
+                            },
+                            onBeginHandleDrag = {
+                                isDraggingSelection = true
+                            },
+                            onSelectionCardPositioned = { coords ->
+                                if (selectionPageIndex == pageIdx) {
+                                    selectionCardCoordinates = coords
+                                }
                             },
                             onAddStroke = { viewModel.addStroke(pageIdx, it) },
                             onDeleteStroke = { viewModel.deleteStroke(pageIdx, it) },
@@ -1331,6 +1354,31 @@ fun ReaderScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
+                    }
+                }
+            }
+
+            // Subtle Automatic OCR Progress Pill (replaces intrusive prompt banner)
+            if (uiState.isOcrScanning) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    tonalElevation = 6.dp,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 16.dp, bottom = 16.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Recognizing text (${uiState.ocrCurrentPage}/${uiState.totalPages})...",
+                            style = MaterialTheme.typography.labelMedium
+                        )
                     }
                 }
             }
@@ -1622,6 +1670,8 @@ private fun PdfPageCard(
     onUpdateStartTextSelection: (Int) -> Unit = {},
     onUpdateTextSelection: (Int) -> Unit = {},
     onEndTextSelectionDrag: () -> Unit = {},
+    onBeginHandleDrag: () -> Unit = {},
+    onSelectionCardPositioned: (LayoutCoordinates) -> Unit = {},
     onAddStroke: (com.opensinglabs.quillpdf.data.model.StrokeAnnotation) -> Unit,
     onDeleteStroke: (Long) -> Unit,
     onAddTextNote: (com.opensinglabs.quillpdf.data.model.TextAnnotation) -> Unit,
@@ -1754,6 +1804,13 @@ private fun PdfPageCard(
                         .fillMaxWidth()
                         .aspectRatio(aspectRatio)
                         .testTag("pdf_page_box_$pageIndex")
+                        .then(
+                            if (selectedSpanRange != null) {
+                                Modifier.onGloballyPositioned { onSelectionCardPositioned(it) }
+                            } else {
+                                Modifier
+                            }
+                        )
                         .pointerInput(activeTool, textSpans, selectedSpanRange) {
                             if (activeTool == ToolType.SELECT && textSpans.isNotEmpty()) {
                                 detectTapGestures(
@@ -1819,28 +1876,78 @@ private fun PdfPageCard(
                                     }
                                 )
                             } else if (activeTool == ToolType.READ && textSpans.isNotEmpty()) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { offset ->
-                                        draggingStartHandle = false
-                                        val normX = (offset.x / size.width).coerceIn(0f, 1f)
-                                        val normY = (offset.y / size.height).coerceIn(0f, 1f)
-                                        val hitIdx = findNearestSpanIndex(textSpans, normX, normY)
-                                        if (hitIdx != null) {
-                                            onStartTextSelection(hitIdx)
+                                if (selectedSpanRange != null) {
+                                    // Allow dragging start or end selection handles in READ mode without scrolling the PDF
+                                    var activeHandleDrag = false
+                                    detectDragGestures(
+                                        onDragStart = { offset ->
+                                            val normX = (offset.x / size.width).coerceIn(0f, 1f)
+                                            val normY = (offset.y / size.height).coerceIn(0f, 1f)
+                                            val startSpan = textSpans[selectedSpanRange.first.coerceIn(0, textSpans.lastIndex)]
+                                            val endSpan = textSpans[selectedSpanRange.last.coerceIn(0, textSpans.lastIndex)]
+                                            val distStart = kotlin.math.hypot(normX - startSpan.normLeft, normY - startSpan.normBottom)
+                                            val distEnd = kotlin.math.hypot(normX - endSpan.normRight, normY - endSpan.normBottom)
+                                            if (distStart < 0.09f && distStart <= distEnd) {
+                                                draggingStartHandle = true
+                                                activeHandleDrag = true
+                                                onBeginHandleDrag()
+                                            } else if (distEnd < 0.09f) {
+                                                draggingStartHandle = false
+                                                activeHandleDrag = true
+                                                onBeginHandleDrag()
+                                            } else {
+                                                activeHandleDrag = false
+                                            }
+                                        },
+                                        onDrag = { change, _ ->
+                                            if (!activeHandleDrag) return@detectDragGestures
+                                            change.consume()
+                                            val normX = (change.position.x / size.width).coerceIn(0f, 1f)
+                                            val normY = (change.position.y / size.height).coerceIn(0f, 1f)
+                                            val hitIdx = findNearestSpanIndex(textSpans, normX, normY, maxDistance = 0.30f)
+                                            if (hitIdx != null) {
+                                                if (draggingStartHandle) {
+                                                    onUpdateStartTextSelection(hitIdx)
+                                                } else {
+                                                    onUpdateTextSelection(hitIdx)
+                                                }
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            activeHandleDrag = false
+                                            draggingStartHandle = false
+                                            onEndTextSelectionDrag()
+                                        },
+                                        onDragCancel = {
+                                            activeHandleDrag = false
+                                            draggingStartHandle = false
+                                            onEndTextSelectionDrag()
                                         }
-                                    },
-                                    onDrag = { change, _ ->
-                                        change.consume()
-                                        val normX = (change.position.x / size.width).coerceIn(0f, 1f)
-                                        val normY = (change.position.y / size.height).coerceIn(0f, 1f)
-                                        val hitIdx = findNearestSpanIndex(textSpans, normX, normY, maxDistance = 0.30f)
-                                        if (hitIdx != null) {
-                                            onUpdateTextSelection(hitIdx)
-                                        }
-                                    },
-                                    onDragEnd = { onEndTextSelectionDrag() },
-                                    onDragCancel = { onEndTextSelectionDrag() }
-                                )
+                                    )
+                                } else {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { offset ->
+                                            draggingStartHandle = false
+                                            val normX = (offset.x / size.width).coerceIn(0f, 1f)
+                                            val normY = (offset.y / size.height).coerceIn(0f, 1f)
+                                            val hitIdx = findNearestSpanIndex(textSpans, normX, normY)
+                                            if (hitIdx != null) {
+                                                onStartTextSelection(hitIdx)
+                                            }
+                                        },
+                                        onDrag = { change, _ ->
+                                            change.consume()
+                                            val normX = (change.position.x / size.width).coerceIn(0f, 1f)
+                                            val normY = (change.position.y / size.height).coerceIn(0f, 1f)
+                                            val hitIdx = findNearestSpanIndex(textSpans, normX, normY, maxDistance = 0.30f)
+                                            if (hitIdx != null) {
+                                                onUpdateTextSelection(hitIdx)
+                                            }
+                                        },
+                                        onDragEnd = { onEndTextSelectionDrag() },
+                                        onDragCancel = { onEndTextSelectionDrag() }
+                                    )
+                                }
                             }
                         }
                 ) {
@@ -2163,7 +2270,7 @@ private fun ZoomControllerPill(
         ) {
             IconButton(
                 onClick = {
-                    val newScale = (currentScale - 0.25f).coerceIn(1f, 4f)
+                    val newScale = (zoomScaleProvider() - 0.25f).coerceIn(1f, 4f)
                     onZoomChange(newScale)
                 },
                 enabled = currentScale > 1f,
@@ -2187,7 +2294,7 @@ private fun ZoomControllerPill(
 
             IconButton(
                 onClick = {
-                    val newScale = (currentScale + 0.25f).coerceIn(1f, 4f)
+                    val newScale = (zoomScaleProvider() + 0.25f).coerceIn(1f, 4f)
                     onZoomChange(newScale)
                 },
                 enabled = currentScale < 4f,

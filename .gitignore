@@ -21,6 +21,7 @@ debug.keystore
 # Firebase configuration — contains API keys; never commit the real file
 # Copy google-services.example.json -> google-services.json and fill in your project values
 app/google-services.json
+access_metrics.md
 
 # Release keystore files
 *.jks

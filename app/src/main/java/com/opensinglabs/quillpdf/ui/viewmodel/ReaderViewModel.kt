@@ -149,7 +149,9 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                     currentPageIndex = doc.currentPage.coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0)),
                     totalPages = doc.pageCount.coerceAtLeast(1),
                     isPageLoading = true,
-                    showOcrPrompt = doc.isImageBased && doc.ocrStatus != "DONE",
+                    isPasswordRequired = false,
+                    passwordErrorMessage = null,
+                    showOcrPrompt = false,
                     allPageStrokes = emptyMap(),
                     allPageTexts = emptyMap(),
                     documentText = "",
@@ -160,16 +162,13 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
 
-            // Quick non-blocking background check for cached OCR or text extraction
-            checkAndLoadOcrCache(doc)
-
             // Log anonymous document handling telemetry (size bucket & page count bucket)
             val fileLength = withContext(Dispatchers.IO) {
                 try { File(doc.filePath).length() } catch (_: Throwable) { 0L }
             }
             TelemetryManager.logPdfOpened(getApplication(), fileLength, doc.pageCount, doc.isImageBased)
 
-            // Check if password protected
+            // Check if password protected BEFORE attempting OCR/text extraction
             val isProtected = withContext(Dispatchers.IO) {
                 doc.tags.contains("Protected") ||
                     PdfEngine.checkPdfProtection(doc.filePath) == PdfEngine.PdfProtectionStatus.PASSWORD_REQUIRED
@@ -185,6 +184,9 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 return@launch
             }
+
+            // Quick non-blocking background check for cached OCR or text extraction (auto-runs OCR if image-based)
+            checkAndLoadOcrCache(doc)
 
             // Load all annotations for this document across all pages
             val allEntities = repository.getAllAnnotationsForDocument(doc.id)
@@ -261,7 +263,10 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
             val spansMap = extracted.mapValues { splitToWordSpans(it.value.spans) }
             if (isImage) {
                 repository.updateDocumentOcrStatus(doc.id, isImageBased = true, ocrStatus = doc.ocrStatus)
-                _uiState.update { it.copy(showOcrPrompt = doc.ocrStatus != "DONE", documentText = fullText, pageTextSpans = spansMap) }
+                _uiState.update { it.copy(showOcrPrompt = false, documentText = fullText, pageTextSpans = spansMap) }
+                if (doc.ocrStatus != "DONE") {
+                    runOcr(isAuto = true)
+                }
             } else {
                 _uiState.update { it.copy(documentText = fullText, pageTextSpans = spansMap) }
             }
@@ -272,7 +277,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(showOcrPrompt = false) }
     }
 
-    fun runOcr() {
+    fun runOcr(isAuto: Boolean = false) {
         val doc = _uiState.value.document ?: return
         if (_uiState.value.isOcrScanning) return
         TelemetryManager.logFeatureUsed(getApplication(), "ocr_scan")
@@ -283,7 +288,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                     isOcrScanning = true,
                     ocrProgress = 0f,
                     ocrCurrentPage = 0,
-                    showOcrPrompt = true
+                    showOcrPrompt = false
                 )
             }
             try {
@@ -351,7 +356,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                             pageTextSpans = pageDataMap.mapValues { entry -> splitToWordSpans(entry.value.spans) },
                             isOcrScanning = false,
                             showOcrPrompt = false,
-                            userMessage = if (isCreated) "OCR complete! Searchable text PDF created." else "OCR complete! Search enabled on document."
+                            userMessage = if (isAuto) null else if (isCreated) "OCR complete! Searchable text PDF created." else "OCR complete! Search enabled on document."
                         )
                     }
                 }
@@ -365,7 +370,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(
                         isOcrScanning = false,
-                        userMessage = "OCR failed: ${e.message}"
+                        userMessage = if (isAuto) null else "OCR failed: ${e.message}"
                     )
                 }
             }
